@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IEP Studio · Control de Grupos y Resumen en Tiempo Real</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome & Google Fonts -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #f4f6fb;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Scrollbar limpio */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.65; }
+    }
+    .live-dot {
+      animation: pulse-dot 2s infinite ease-in-out;
+    }
+
+    @keyframes slideInRight {
+      from { transform: translateX(100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .toast-enter {
+      animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes fadeScaleIn {
+      from { transform: scale(0.96); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal-enter {
+      animation: fadeScaleIn 0.22s ease-out forwards;
+    }
+
+    .glass-header {
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .badge-photoshop {
+      background: linear-gradient(135deg, #e0f2fe 0%, #e0e7ff 100%);
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .badge-illustrator {
+      background: linear-gradient(135deg, #ffedd5 0%, #fef3c7 100%);
+      color: #c2410c;
+      border: 1px solid #fed7aa;
+    }
+    .badge-impresos {
+      background: linear-gradient(135deg, #fae8ff 0%, #f3e8ff 100%);
+      color: #a21caf;
+      border: 1px solid #f5d0fe;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- CONTENEDOR DE NOTIFICACIONES TOAST -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-3 max-w-md w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- PANTALLA / MODAL DE BLOQUEO POR CONTRASEÑA O PIN DE SESIÓN -->
+  <div id="lock-screen" class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="modal-enter bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 text-white">
+        <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 border border-indigo-400/30 text-indigo-200">
+          <i class="fa-solid fa-shield-halved"></i> Acceso Protegido · Sesión Actual
+        </div>
+        <h2 class="text-xl font-extrabold mt-2">Desbloquear Control de Grupos IEP</h2>
+        <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+          Ingresa tu clave o PIN operativo para habilitar el panel y adjuntar el token de autorización en las peticiones al Apps Script.
+        </p>
+      </div>
+
+      <form id="lock-form" onsubmit="handleUnlockSession(event)" class="p-6 space-y-4">
+        <div>
+          <label for="access-pin-input" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Clave / Token de Acceso (Solo en esta pestaña)
+          </label>
+          <div class="relative">
+            <input
+              type="password"
+              id="access-pin-input"
+              required
+              autocomplete="off"
+              placeholder="Escribe tu clave o PIN..."
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-4 py-3 pr-11 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none transition"
+            />
+            <button
+              type="button"
+              onclick="togglePinVisibility()"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              title="Mostrar u ocultar clave"
+            >
+              <i id="pin-eye-icon" class="fa-regular fa-eye"></i>
+            </button>
+          </div>
+          <p id="lock-error-msg" class="hidden text-xs font-bold text-rose-600 mt-1.5">
+            Ingresa una clave o PIN válido para continuar.
+          </p>
+        </div>
+
+        <div class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-relaxed">
+          <strong>Nota de seguridad:</strong> No guardamos contraseñas secretas fijas en el código fuente público. La clave digitada vive únicamente en <code class="font-mono bg-white/80 px-1 rounded">sessionStorage</code> y se valida del lado de Google Apps Script.
+        </div>
+
+        <button
+          type="submit"
+          class="w-full py-3 px-5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-extrabold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <i class="fa-solid fa-lock-open"></i>
+          <span>Ingresar y Activar Token</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- HEADER SUPERIOR -->
+  <header class="sticky top-0 z-30 glass-header border-b border-slate-200/80 shadow-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        
+        <!-- Logo & Estado Sheets -->
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 flex items-center justify-center text-white font-extrabold text-lg shadow-md shadow-indigo-500/20">
+              IEP
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                  Control de Grupos IEP
+                </h1>
+                <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Act. 10 Dic 2026
+                </span>
+              </div>
+              <div class="flex items-center gap-2 text-xs text-slate-600 mt-0.5">
+                <span id="connection-dot" class="w-2 h-2 rounded-full bg-emerald-500 live-dot inline-block"></span>
+                <span id="connection-label" class="font-medium">
+                  Sincronización en Tiempo Real con Google Sheets · <strong class="text-slate-800">Control Grupos IEP</strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Botón Resumen Móvil -->
+          <button onclick="openSummaryModal()" class="lg:hidden inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-bold shadow-md shadow-indigo-500/25 active:scale-95 transition cursor-pointer">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span>RESUMEN</span>
+          </button>
+        </div>
+
+        <!-- Controles Derecho: Modo + Config + Botón RESUMEN -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/90 text-xs font-semibold">
+            <button id="btn-mode-demo" onclick="setConnectionMode('demo')" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-bolt text-amber-500"></i>
+              <span>Modo Local / Demo</span>
+            </button>
+            <button id="btn-mode-webhook" onclick="setConnectionMode('webhook')" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-table text-emerald-600"></i>
+              <span>Webhook Sheets</span>
+            </button>
+          </div>
+
+          <button onclick="openConfigModal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold shadow-2xs transition cursor-pointer">
+            <i class="fa-brands fa-github text-sm"></i>
+            <span class="hidden sm:inline">GitHub, Vercel & Apps Script</span>
+            <span class="sm:hidden">Config</span>
+          </button>
+
+          <button onclick="lockSession()" title="Bloquear sesión actual" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-bold transition cursor-pointer">
+            <i class="fa-solid fa-lock"></i>
+            <span class="hidden md:inline">Bloquear</span>
+          </button>
+
+          <button onclick="openSummaryModal()" class="hidden lg:inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500 text-white text-xs sm:text-sm font-extrabold tracking-wide shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 active:scale-[0.98] transition cursor-pointer">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>RESUMEN</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+
+    <!-- BANNER SUPERIOR DE AVISO / CRONOGRAMA ESPECIAL -->
+    <section class="rounded-2xl border border-amber-300/90 bg-gradient-to-r from-amber-50 via-orange-50/80 to-amber-50 p-4 sm:p-5 shadow-xs">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+            <i class="fa-solid fa-calendar-check text-lg"></i>
+          </div>
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-200/80 text-amber-950">
+                Cronograma Adelantado · Cierre antes del 20 Dic
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                <i class="fa-solid fa-circle-check"></i> Hoy Jueves 10/12 · Clase 5 Impartida
+              </span>
+            </div>
+            <h2 class="text-sm sm:text-base font-extrabold text-slate-900">
+              Grupo Jueves — Mañana | Photoshop (Sede El Trigal) adelanta sesiones por vacaciones
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              <strong>Hoy Jueves 10/12</strong> ya quedó registrada como impartida la <strong>Clase 5</strong> (Retoque cosmético, Paso Alto + Luz Intensa y Objetos Inteligentes). Próximas fechas intensivas:
+            </p>
+          </div>
+        </div>
+
+        <!-- Píldoras del cronograma intensivo -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2 shrink-0 text-xs">
+          <div class="rounded-xl bg-emerald-600 text-white px-3 py-2 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase opacity-90">Hoy Jue 10/12</div>
+            <div class="font-extrabold">Clase 5 ✓</div>
+          </div>
+          <div class="rounded-xl bg-white border-2 border-amber-400 text-slate-900 px-3 py-2 shadow-2xs">
+            <div class="text-[10px] font-extrabold uppercase text-amber-700">Mañana Vie 11/12</div>
+            <div class="font-extrabold">Clase 6 (AM)</div>
+          </div>
+          <div class="rounded-xl bg-white border border-amber-200 text-slate-800 px-3 py-2">
+            <div class="text-[10px] font-bold uppercase text-slate-500">Jueves 17/12</div>
+            <div class="font-extrabold">Clase 7 (AM)</div>
+          </div>
+          <div class="rounded-xl bg-white border border-amber-200 text-slate-800 px-3 py-2">
+            <div class="text-[10px] font-bold uppercase text-slate-500">Viernes 18/12</div>
+            <div class="font-extrabold">Clase 8 · Cierre</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TARJETAS KPI SUPERIORES -->
+    <section id="kpi-grid" class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <!-- Renderizado dinámico -->
+    </section>
+
+    <!-- GRID PRINCIPAL: CAMPOS CREATIVOS (IZQUIERDA) + TABLERO DE COHORTES (DERECHA) -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- MÓDULO 1: REGISTRO RÁPIDO ("CAMPOS CREATIVOS") -->
+      <section class="xl:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-5 py-4 text-white flex items-center justify-between">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+              <i class="fa-solid fa-pen-nib"></i> Campos Creativos · Registro Rápido
+            </span>
+            <h2 class="text-base sm:text-lg font-extrabold mt-0.5">Indexar Clase Impartida</h2>
+          </div>
+          <span class="text-xs bg-white/10 border border-white/15 px-2.5 py-1 rounded-lg font-mono text-indigo-200">
+            0 Chat · 1 Clic
+          </span>
+        </div>
+
+        <form id="registro-form" onsubmit="handleIndexClass(event)" class="p-5 space-y-4">
+          
+          <!-- 1. Selector de Cohorte Activa -->
+          <div>
+            <label for="select-grupo" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              1. Cohorte Activa (Control Grupos IEP)
+            </label>
+            <select id="select-grupo" onchange="onSelectGroupChange()" class="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 outline-none transition">
+              <!-- Opciones cargadas dinámicamente -->
+            </select>
+
+            <!-- Info de Última Clase + Sugerencia del Pensum IEP -->
+            <div id="pensum-preview" class="mt-2.5 rounded-xl bg-indigo-50/80 border border-indigo-100 p-3 text-xs text-slate-700 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-indigo-100/80">
+                <span class="font-bold text-slate-600" id="last-class-indicator">Última impartida: Clase 5/8</span>
+                <span class="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold text-[11px]" id="next-class-pill">Sugerida: Clase 6</span>
+              </div>
+              <div class="flex items-start gap-2.5 pt-0.5">
+                <i class="fa-solid fa-book-open text-indigo-600 mt-0.5"></i>
+                <div>
+                  <div class="font-extrabold text-indigo-950" id="pensum-title">Tema Pensum IEP</div>
+                  <div class="text-slate-600 mt-0.5 leading-snug" id="pensum-desc">Descripción del tema...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Clase a Indexar & Fecha -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="select-clase" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                2. Clase Impartida
+              </label>
+              <select id="select-clase" onchange="updatePensumPreview()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                <option value="1">Clase 1 (de 8)</option>
+                <option value="2">Clase 2 (de 8)</option>
+                <option value="3">Clase 3 (de 8)</option>
+                <option value="4">Clase 4 (de 8)</option>
+                <option value="5">Clase 5 (de 8)</option>
+                <option value="6">Clase 6 (de 8)</option>
+                <option value="7">Clase 7 (de 8)</option>
+                <option value="8">Clase 8 · Cierre (de 8)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="input-fecha" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                3. Fecha de Sesión
+              </label>
+              <input type="date" id="input-fecha" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none" />
+            </div>
+          </div>
+
+          <!-- 3. Sede y Horario -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="select-sede" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                4. Sede Académica
+              </label>
+              <select id="select-sede" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                <option value="El Trigal">Sede El Trigal</option>
+                <option value="Camoruco">Sede Camoruco</option>
+                <option value="Por confirmar">⚠️ Por confirmar</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="select-horario" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                5. Turno / Horario
+              </label>
+              <select id="select-horario" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                <option value="Mañana">Mañana (AM)</option>
+                <option value="Tarde">Tarde (PM)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 4. Control de Asistencia Interactivo -->
+          <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-600">
+                6. Asistencia de Sesión
+              </span>
+              <span id="attendance-badge" class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                100% · 5/5 alumnos
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between bg-white rounded-xl p-2.5 border border-slate-200">
+              <div class="text-xs text-slate-600">
+                <span class="font-bold text-slate-800 block">Presentes / Inscritos</span>
+                <span>Ajusta con botones o clic en nombres</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="adjustAttendance(-1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold flex items-center justify-center transition cursor-pointer" title="Restar presente">
+                  <i class="fa-solid fa-minus text-xs"></i>
+                </button>
+                <div class="px-2 text-center min-w-[64px]">
+                  <span id="count-present" class="text-base font-extrabold text-indigo-600">5</span>
+                  <span class="text-xs text-slate-400 font-bold">/</span>
+                  <span id="count-total" class="text-sm font-bold text-slate-700">5</span>
+                </div>
+                <button type="button" onclick="adjustAttendance(1)" class="w-8 h-8 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-extrabold flex items-center justify-center transition cursor-pointer" title="Sumar presente">
+                  <i class="fa-solid fa-plus text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Lista de alumnos clicables -->
+            <div id="students-checklist-wrapper" class="space-y-2">
+              <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>Pase de lista rápido (clic para marcar/desmarcar):</span>
+                <button type="button" onclick="toggleAddStudentInput()" class="text-indigo-600 hover:text-indigo-800 font-bold cursor-pointer">
+                  + Añadir alumno
+                </button>
+              </div>
+              <div id="students-checklist" class="flex flex-wrap gap-1.5">
+                <!-- Pills de alumnos -->
+              </div>
+              <div id="new-student-box" class="hidden flex items-center gap-2 pt-1">
+                <input type="text" id="new-student-name" placeholder="Nombre del alumno..." class="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium focus:border-indigo-500 outline-none" />
+                <button type="button" onclick="addStudentToCurrentGroup()" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer">
+                  Agregar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Observaciones / Etiquetas Rápidas -->
+          <div>
+            <label for="input-notas" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              7. Observaciones & Etiquetas Rápidas
+            </label>
+            <div class="flex flex-wrap gap-1.5 mb-2">
+              <button type="button" onclick="appendQuickTag('100% asistencia')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer">
+                + 100% asistencia
+              </button>
+              <button type="button" onclick="appendQuickTag('Práctica completada')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition cursor-pointer">
+                + Práctica completada
+              </button>
+              <button type="button" onclick="appendQuickTag('Adelanto vacaciones')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-[11px] font-bold transition cursor-pointer">
+                + Adelanto vacaciones
+              </button>
+              <button type="button" onclick="appendQuickTag('Sede confirmada')" class="px-2.5 py-1 rounded-lg bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-200 text-[11px] font-bold transition cursor-pointer">
+                + Sede confirmada
+              </button>
+            </div>
+            <textarea id="input-notas" rows="2" placeholder="Ej: Sesión intensiva completada con éxito, grupo listo para la siguiente práctica..." class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none resize-none"></textarea>
+          </div>
+
+          <!-- Botón Principal Indexar y Actualizar en Sheets -->
+          <button type="submit" id="btn-submit-sheets" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 hover:shadow-emerald-600/35 active:scale-[0.99] transition flex items-center justify-center gap-2.5 cursor-pointer">
+            <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+            <span>Indexar y Actualizar en Sheets</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- MÓDULO 2: TABLERO EN TIEMPO REAL DE LAS 6 COHORTES -->
+      <section class="xl:col-span-7 space-y-4">
+        
+        <!-- Barra de Filtros -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <span>Cohortes Activas en Tiempo Real</span>
+              <span id="filtered-count-badge" class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-indigo-100 text-indigo-700">6</span>
+            </h2>
+            <p class="text-xs text-slate-500">Haz clic en cualquier tarjeta para cargarla directamente en el editor lateral</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="filter-curso" onchange="renderCohorts()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer">
+              <option value="Todos">Curso: Todos</option>
+              <option value="Photoshop">Photoshop</option>
+              <option value="Illustrator">Illustrator</option>
+              <option value="Impresos">Impresos</option>
+            </select>
+
+            <select id="filter-sede" onchange="renderCohorts()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer">
+              <option value="Todas">Sede: Todas</option>
+              <option value="El Trigal">El Trigal</option>
+              <option value="Por confirmar">Por confirmar</option>
+            </select>
+
+            <button onclick="openSummaryModal()" class="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-sparkles"></i>
+              <span>RESUMEN</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Grid de Tarjetas de Cohortes -->
+        <div id="cohorts-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Renderizado dinámico -->
+        </div>
+
+        <!-- Historial Reciente de Registros Indexados -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+              <i class="fa-solid fa-clock-rotate-left text-indigo-600"></i>
+              <span>Historial Reciente de Registros Indexados</span>
+            </h3>
+            <button onclick="resetDemoData()" class="text-[11px] font-bold text-slate-400 hover:text-rose-600 transition cursor-pointer">
+              <i class="fa-solid fa-rotate-left"></i> Restaurar estado 10/12
+            </button>
+          </div>
+          <div id="activity-log" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <!-- Logs dinámicos -->
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- MODAL / PANEL EN VIVO: BOTÓN "RESUMEN" -->
+  <div id="summary-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div class="modal-enter bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      
+      <div class="bg-gradient-to-r from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-5 text-white flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-200">
+            <i class="fa-solid fa-bolt"></i> Reporte Ejecutivo en Vivo · Control Grupos IEP
+          </div>
+          <h2 class="text-xl sm:text-2xl font-extrabold mt-0.5">Resumen Académico Consolidado</h2>
+        </div>
+        <button onclick="closeSummaryModal()" class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+        
+        <!-- KPIs Globales -->
+        <div id="summary-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+        <!-- Desglose por Especialidad y Sede -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="rounded-2xl border border-slate-200 p-4 bg-slate-50/70">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-2">
+              <i class="fa-solid fa-layer-group text-indigo-600"></i> Desglose por Especialidad
+            </h3>
+            <div id="summary-by-course" class="space-y-2.5"></div>
+          </div>
+
+          <div class="rounded-2xl border border-slate-200 p-4 bg-slate-50/70">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-2">
+              <i class="fa-solid fa-location-dot text-fuchsia-600"></i> Desglose por Sede
+            </h3>
+            <div id="summary-by-sede" class="space-y-2.5"></div>
+          </div>
+        </div>
+
+        <!-- Alertas Inteligentes -->
+        <div class="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-800 mb-2.5 flex items-center gap-2">
+            <i class="fa-solid fa-bell text-amber-600"></i> Alertas Inteligentes & Cronograma Prioritario
+          </h3>
+          <ul id="summary-alerts" class="space-y-2 text-xs sm:text-sm text-slate-800"></ul>
+        </div>
+
+        <!-- Vista Previa Texto WhatsApp -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              Texto formateado listo para WhatsApp / Coordinación
+            </span>
+            <span class="text-[11px] text-slate-400 font-mono">Calculado en tiempo real</span>
+          </div>
+          <pre id="whatsapp-preview" class="bg-slate-900 text-slate-100 rounded-2xl p-4 text-xs font-mono whitespace-pre-wrap leading-relaxed max-h-52 overflow-y-auto border border-slate-800"></pre>
+        </div>
+
+        <!-- Acciones -->
+        <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-100">
+          <button onclick="downloadJsonSnapshot()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold transition flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-file-code"></i>
+            <span>Descargar JSON</span>
+          </button>
+          <button onclick="openConfigModal()" class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition flex items-center gap-2 cursor-pointer">
+            <i class="fa-brands fa-github"></i>
+            <span>Conexión Sheets & Vercel</span>
+          </button>
+          <button onclick="copyWhatsappSummary()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-600/20 transition flex items-center gap-2 cursor-pointer">
+            <i class="fa-brands fa-whatsapp text-base"></i>
+            <span>Copiar Resumen para WhatsApp</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIGURACIÓN: CONEXIÓN SHEETS & VERCEL -->
+  <div id="config-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div class="modal-enter bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      
+      <div class="bg-slate-900 px-6 py-5 text-white flex items-center justify-between">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">
+            Sin Backend Propio · Base de Datos en Google Sheets
+          </span>
+          <h2 class="text-lg sm:text-xl font-extrabold mt-0.5">Conexión Sheets & Vercel (Google Apps Script)</h2>
+        </div>
+        <button onclick="closeConfigModal()" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto text-sm">
+        
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+          <label for="webhook-url-input" class="block text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+            URL del Web App de Google Apps Script (Control Grupos IEP)
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="url" id="webhook-url-input" placeholder="https://script.google.com/macros/s/AKfycbx.../exec" class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-mono text-slate-800 focus:border-emerald-600 outline-none" />
+            <button onclick="saveWebhookUrl()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition cursor-pointer">
+              Guardar y Activar Webhook
+            </button>
+          </div>
+          <p class="text-xs text-slate-600">
+            Al guardar una URL válida, cada vez que pulses <strong>"Indexar y Actualizar en Sheets"</strong>, se enviará el registro junto con tu <code class="bg-white px-1.5 py-0.5 rounded border text-slate-800">authToken</code> de sesión vía <code class="bg-white px-1.5 py-0.5 rounded border text-slate-800">POST</code> a tu hoja <strong>Control Grupos IEP</strong>.
+          </p>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              1. Código Google Apps Script con Validación de Clave/Token (doGet y doPost)
+            </span>
+            <button onclick="copyCodeBlock('apps-script-code')" class="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer">
+              <i class="fa-regular fa-copy"></i> Copiar Apps Script
+            </button>
+          </div>
+          <pre id="apps-script-code" class="bg-slate-950 text-emerald-300 rounded-2xl p-4 text-xs font-mono overflow-x-auto leading-relaxed">// Configura tu clave secreta en Script Properties (o cámbiala aquí antes de publicar)
+const REQUIRED_TOKEN = PropertiesService.getScriptProperties().getProperty('IEP_ACCESS_TOKEN') || 'CAMBIA_ESTA_CLAVE_EN_SCRIPT_PROPERTIES';
+
+function isAuthorized(token) {
+  return typeof token === 'string' && token.trim() !== '' && token.trim() === REQUIRED_TOKEN;
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  const token = (e && e.parameter && e.parameter.token) ? e.parameter.token : '';
+  if (!isAuthorized(token)) {
+    return jsonResponse({ status: 'unauthorized', error: 'Clave o token inválido en consulta.' });
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName('CONTROL_GRUPOS');
+  if (!sheet) {
+    return jsonResponse({ status: 'error', error: 'No se encontró la pestaña CONTROL_GRUPOS.' });
+  }
+
+  const data = sheet.getDataRange().getValues();
+  const headers = data.shift() || [];
+  const rows = data.map(r => {
+    let obj = {};
+    headers.forEach((h, i) => obj[h] = r[i]);
+    return obj;
+  });
+  return jsonResponse({ status: 'ok', grupos: rows });
+}
+
+function doPost(e) {
+  let payload = {};
+  try {
+    payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
+  } catch (err) {
+    return jsonResponse({ status: 'error', error: 'JSON inválido en la solicitud.' });
+  }
+
+  if (!isAuthorized(payload.authToken)) {
+    return jsonResponse({ status: 'unauthorized', error: 'Acceso denegado: token/clave no autorizado.' });
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName('CONTROL_GRUPOS');
+  const bitacora = ss.getSheetByName('BITACORA_FEEDBACK') || ss.insertSheet('BITACORA_FEEDBACK');
+
+  // 1. Registrar en pestaña BITACORA_FEEDBACK
+  bitacora.appendRow([
+    new Date(),
+    payload.fecha,
+    payload.dia,
+    payload.sede,
+    payload.curso,
+    payload.horario,
+    'Clase ' + payload.claseImpartida,
+    payload.presentes + '/' + payload.totalInscritos,
+    payload.porcentajeAsistencia + '%',
+    payload.notas
+  ]);
+
+  // 2. Actualizar fila correspondiente en CONTROL_GRUPOS si existe coincidencia
+  if (sheet) {
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (values[i][0] === payload.dia && values[i][2] === payload.curso && values[i][3] === payload.horario) {
+        sheet.getRange(i + 1, 2).setValue(payload.sede);
+        sheet.getRange(i + 1, 5).setValue(payload.claseImpartida);
+        sheet.getRange(i + 1, 6).setValue(payload.proximaClase);
+        sheet.getRange(i + 1, 7).setValue(payload.presentes + '/' + payload.totalInscritos);
+        sheet.getRange(i + 1, 8).setValue(payload.notas);
+        break;
+      }
+    }
+  }
+
+  return jsonResponse({
+    status: 'updated',
+    timestamp: new Date().toISOString(),
+    grupoActualizado: payload.grupoId
+  });
+}</pre>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs text-slate-700">
+          <h4 class="font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-rocket text-indigo-600"></i> 2. Pasos para subir a GitHub, desplegar en Vercel y proteger en Apps Script
+          </h4>
+          <ol class="list-decimal list-inside space-y-1.5 leading-relaxed">
+            <li>Guarda este archivo como <code class="bg-white px-1.5 py-0.5 rounded border font-mono">index.html</code> y súbelo a un repositorio en <strong>GitHub</strong> (sin incluir tu clave secreta dentro del HTML).</li>
+            <li>En <strong>Vercel</strong>, crea un nuevo proyecto, importa tu repositorio de GitHub y despliega (<code class="bg-white px-1.5 py-0.5 rounded border font-mono">Deploy</code>).</li>
+            <li>En Google Apps Script, ve a <em>Configuración del proyecto → Propiedades de secuencia de comandos</em> y agrega <code class="bg-white px-1.5 py-0.5 rounded border font-mono">IEP_ACCESS_TOKEN</code> con tu clave secreta.</li>
+            <li>Pega el script de arriba, publica como <em>Aplicación web</em>, copia la URL en este modal y usa esa misma clave en la pantalla de bloqueo al abrir la web.</li>
+          </ol>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- LÓGICA JAVASCRIPT -->
+  <script>
+    // ==========================================
+    // 1. PENSUM OFICIAL IEP (CLASES 1 A 8)
+    // ==========================================
+    const PENSUM_IEP = {
+      Photoshop: {
+        1: { title: "Clase 1 · Herramientas Básicas y Entorno", desc: "Perfiles de color (RGB/CMYK), gestión de capas, máscaras de capa y pinceles." },
+        2: { title: "Clase 2 · Perfeccionamiento de Selección", desc: "Pluma para trazados precisos y selección de sujetos complejos (cabello y transparencias)." },
+        3: { title: "Clase 3 · Luces y Sombras Avanzado (Parte I)", desc: "Teoría del valor tonal, luz global vs. local y ejercicio Dodging & Burning en retrato." },
+        4: { title: "Clase 4 · Luces y Sombras Avanzado (Parte II)", desc: "Sombras proyectadas, contacto, oclusión ambiental e igualación de color." },
+        5: { title: "Clase 5 · Herramientas Variadas y Filtros", desc: "Filtros inteligentes, Licuar avanzado, retoque cosmético (Paso Alto + Luz Intensa) y objetos inteligentes." },
+        6: { title: "Clase 6 · Carruseles y Multi-imágenes (Social Media)", desc: "Estructura de gran formato para Instagram con guías y sectores (carrusel de 5 láminas)." },
+        7: { title: "Clase 7 · Grilla de Contenidos - Proyecto Final", desc: "Conceptualización visual de marca, ritmo visual y consistencia cromática (grilla 9/12)." },
+        8: { title: "Clase 8 · Finalización de Proyecto y Portfolio", desc: "Exportación masiva optimizada para web y entrega final de grilla." }
+      },
+      Illustrator: {
+        1: { title: "Clase 1 · Vectorización Profesional", desc: "Lógica de nodos y manejadores. Trazado manual vs. Calco de imagen de alta precisión." },
+        2: { title: "Clase 2 · Geometría y Construcción", desc: "Creador de formas y Buscatrazos. Rejillas, guías inteligentes e iconos geométricos." },
+        3: { title: "Clase 3 · Creación de Isotipos", desc: "Simbolismo, abstracción y síntesis visual para propuestas de isotipo." },
+        4: { title: "Clase 4 · Intervención de Tipografías", desc: "Modificación de fuentes, kerning, tracking y creación de ligaduras personalizadas." },
+        5: { title: "Clase 5 · Color y Sistemas Visuales", desc: "Muestras, degradados complejos y guías de color para paletas corporativas." },
+        6: { title: "Clase 6 · Arquitectura del Manual de Marca", desc: "Logotipo, variaciones, áreas de reserva y usos prohibidos." },
+        7: { title: "Clase 7 · Identidad Visual Expandida", desc: "Creación de patterns, texturas corporativas y papelería inicial." },
+        8: { title: "Clase 8 · Entrega Final (MIV)", desc: "Consolidación del Manual de Identidad Visual completo en PDF interactivo." }
+      },
+      Impresos: {
+        1: { title: "Clase 1 · Introducción a la Impresión", desc: "Sistemas Offset, Digital y Serigrafía. Resolución (DPI), sangrados y marcas de corte." },
+        2: { title: "Clase 2 · Gigantografía", desc: "Formatos de gran escala (lona, vinil), resolución a distancia y archivos pesados." },
+        3: { title: "Clase 3 · Papelería Corporativa", desc: "Tarjetas, hojas membretadas y sobres. Gramajes y acabados (Barniz UV o troquel)." },
+        4: { title: "Clase 4 · Diseño Editorial (Parte I)", desc: "Retículas, diagramación de páginas, numeración y estilos de párrafo." },
+        5: { title: "Clase 5 · Diseño Editorial (Parte II)", desc: "Columnas, imágenes vinculadas y preparación de PDF para prensa (díptico/tríptico)." },
+        6: { title: "Clase 6 · Packaging y Empaques", desc: "Planos mecánicos (Dielines), solapas, pegues y visualización 3D plana de caja." },
+        7: { title: "Clase 7 · Diseño de Uniformes", desc: "Sublimación, bordado y serigrafía textil. Adaptación de marca a telas y Pantone." },
+        8: { title: "Clase 8 · Producción Final (Pre-flight)", desc: "Revisión de archivos, empaquetado de fuentes/enlaces y entrega de portafolio impreso." }
+      }
+    };
+
+    // ==========================================
+    // 2. ESTADO ACADÉMICO ACTUALIZADO AL JUEVES 10/12/2026
+    // ==========================================
+    const STORAGE_VERSION_KEY = 'iep_groups_v2026_12_10';
+
+    const INITIAL_GROUPS = [
+      {
+        id: "jue-trigal-ps-am",
+        dia: "Jueves",
+        sede: "El Trigal",
+        curso: "Photoshop",
+        cursoLabel: "Photoshop",
+        horario: "Mañana",
+        ultimaClase: 5,
+        totalClases: 8,
+        inscritos: 5,
+        presentesUltima: 5,
+        fechaUltima: "2026-12-10",
+        proximaNota: "Clase 6 · Mañana Viernes 11/12 (AM)",
+        adelantoVacaciones: true,
+        estado: "Clase 5 impartida hoy Jue 10/12 · Cronograma adelantado (Vie 11/12 C6, Jue 17/12 C7, Vie 18/12 C8)",
+        alumnos: ["Karla Mairelys", "Saray", "Yaz Montenegro", "Sol Aguiar", "Jhoanibeth Rodríguez"]
+      },
+      {
+        id: "vie-trigal-ai-pm",
+        dia: "Viernes",
+        sede: "El Trigal",
+        curso: "Illustrator",
+        cursoLabel: "Illustrator",
+        horario: "Tarde",
+        ultimaClase: 2,
+        totalClases: 8,
+        inscritos: 4,
+        presentesUltima: 4,
+        fechaUltima: "2026-12-04",
+        proximaNota: "Clase 3 (de 8)",
+        adelantoVacaciones: false,
+        estado: "En curso · Última impartida: Clase 2 (corregido) · Próxima: Clase 3",
+        alumnos: ["Alumno 1", "Alumno 2", "Alumno 3", "Alumno 4"]
+      },
+      {
+        id: "sab-trigal-ai-am",
+        dia: "Sábado",
+        sede: "El Trigal",
+        curso: "Illustrator",
+        cursoLabel: "Illustrator",
+        horario: "Mañana",
+        ultimaClase: 2,
+        totalClases: 8,
+        inscritos: 5,
+        presentesUltima: 5,
+        fechaUltima: "2026-12-05",
+        proximaNota: "Clase 3 (de 8)",
+        adelantoVacaciones: false,
+        estado: "En curso · Última impartida: Clase 2 · Próxima: Clase 3",
+        alumnos: ["Alumno 1", "Alumno 2", "Alumno 3", "Alumno 4", "Alumno 5"]
+      },
+      {
+        id: "sab-trigal-imp-pm",
+        dia: "Sábado",
+        sede: "El Trigal",
+        curso: "Impresos",
+        cursoLabel: "Producción y Diseño Impreso",
+        horario: "Tarde",
+        ultimaClase: 6,
+        totalClases: 8,
+        inscritos: 8,
+        presentesUltima: 8,
+        fechaUltima: "2026-12-05",
+        proximaNota: "Clase 7 (de 8)",
+        adelantoVacaciones: false,
+        estado: "Recta final · Última impartida: Clase 6 · Próxima: Clase 7",
+        alumnos: ["Alumno 1", "Alumno 2", "Alumno 3", "Alumno 4", "Alumno 5", "Alumno 6", "Alumno 7", "Alumno 8"]
+      },
+      {
+        id: "dom-pend-ps-am",
+        dia: "Domingo",
+        sede: "Por confirmar",
+        curso: "Photoshop",
+        cursoLabel: "Photoshop",
+        horario: "Mañana",
+        ultimaClase: 1,
+        totalClases: 8,
+        inscritos: 1,
+        presentesUltima: 1,
+        fechaUltima: "2026-12-06",
+        proximaNota: "Clase 2 (de 8)",
+        adelantoVacaciones: false,
+        estado: "Nueva cohorte · Última impartida: Clase 1 · Sede por confirmar",
+        alumnos: []
+      },
+      {
+        id: "dom-trigal-ai-pm",
+        dia: "Domingo",
+        sede: "El Trigal",
+        curso: "Illustrator",
+        cursoLabel: "Illustrator",
+        horario: "Tarde",
+        ultimaClase: 2,
+        totalClases: 8,
+        inscritos: 5,
+        presentesUltima: 5,
+        fechaUltima: "2026-12-06",
+        proximaNota: "Clase 3 (de 8)",
+        adelantoVacaciones: false,
+        estado: "En curso · Última impartida: Clase 2 · Próxima: Clase 3",
+        alumnos: ["Alumno 1", "Alumno 2", "Alumno 3", "Alumno 4", "Alumno 5"]
+      }
+    ];
+
+    let groups = JSON.parse(localStorage.getItem(STORAGE_VERSION_KEY)) || structuredClone(INITIAL_GROUPS);
+    let activityLogs = JSON.parse(localStorage.getItem('iep_logs_v2026_12_10')) || [
+      {
+        time: "Hoy 10/12 · AM",
+        text: "Registrada Clase 5/8 · Jueves Mañana | Photoshop (El Trigal) — Adelanto por vacaciones (Próx: Clase 6 mañana Vie 11/12)."
+      },
+      {
+        time: "Corregido",
+        text: "Viernes Tarde | Illustrator actualizado a Última Clase 2/8 (Próxima: Clase 3/8)."
+      }
+    ];
+
+    let connectionMode = localStorage.getItem('iep_conn_mode') || 'demo';
+    let webhookUrl = localStorage.getItem('iep_webhook_url') || '';
+    let sessionAuthToken = sessionStorage.getItem('iep_session_pin') || '';
+
+    let currentPresentCount = 5;
+    let currentTotalCount = 5;
+    let checkedStudents = new Set();
+
+    // ==========================================
+    // 3. BLOQUEO DE SESIÓN (PIN / CLAVE)
+    // ==========================================
+    function syncLockScreenState() {
+      const lockEl = document.getElementById('lock-screen');
+      if (sessionAuthToken && sessionAuthToken.trim().length > 0) {
+        lockEl.classList.add('hidden');
+      } else {
+        lockEl.classList.remove('hidden');
+        setTimeout(() => {
+          const input = document.getElementById('access-pin-input');
+          if (input) input.focus();
+        }, 60);
+      }
+    }
+
+    function handleUnlockSession(e) {
+      e.preventDefault();
+      const input = document.getElementById('access-pin-input');
+      const errMsg = document.getElementById('lock-error-msg');
+      const pin = input.value.trim();
+
+      if (!pin) {
+        errMsg.classList.remove('hidden');
+        return;
+      }
+
+      errMsg.classList.add('hidden');
+      sessionAuthToken = pin;
+      sessionStorage.setItem('iep_session_pin', pin);
+      input.value = '';
+      syncLockScreenState();
+      showToast("Sesión desbloqueada", "Token de sesión activo para esta pestaña.", "success");
+    }
+
+    function lockSession() {
+      sessionAuthToken = '';
+      sessionStorage.removeItem('iep_session_pin');
+      syncLockScreenState();
+    }
+
+    function togglePinVisibility() {
+      const input = document.getElementById('access-pin-input');
+      const icon = document.getElementById('pin-eye-icon');
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fa-regular fa-eye-slash';
+      } else {
+        input.type = 'password';
+        icon.className = 'fa-regular fa-eye';
+      }
+    }
+
+    // ==========================================
+    // 4. INICIALIZACIÓN
+    // ==========================================
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('input-fecha').value = "2026-12-10";
+
+      if (webhookUrl) {
+        document.getElementById('webhook-url-input').value = webhookUrl;
+      }
+      setConnectionMode(connectionMode, false);
+
+      populateGroupSelect();
+      onSelectGroupChange();
+      renderKPIs();
+      renderCohorts();
+      renderActivityLog();
+      syncLockScreenState();
+    });
+
+    function saveState() {
+      localStorage.setItem(STORAGE_VERSION_KEY, JSON.stringify(groups));
+      localStorage.setItem('iep_logs_v2026_12_10', JSON.stringify(activityLogs));
+    }
+
+    function resetDemoData() {
+      groups = structuredClone(INITIAL_GROUPS);
+      activityLogs = [
+        {
+          time: "Hoy 10/12 · AM",
+          text: "Registrada Clase 5/8 · Jueves Mañana | Photoshop (El Trigal) — Adelanto por vacaciones (Próx: Clase 6 mañana Vie 11/12)."
+        },
+        {
+          time: "Corregido",
+          text: "Viernes Tarde | Illustrator actualizado a Última Clase 2/8 (Próxima: Clase 3/8)."
+        }
+      ];
+      saveState();
+      populateGroupSelect();
+      onSelectGroupChange();
+      renderKPIs();
+      renderCohorts();
+      renderActivityLog();
+      showToast("Estado restaurado", "Datos sincronizados al corte del Jueves 10/12/2026.", "info");
+    }
+
+    // ==========================================
+    // 5. FORMULARIO "CAMPOS CREATIVOS"
+    // ==========================================
+    function populateGroupSelect() {
+      const select = document.getElementById('select-grupo');
+      const prevVal = select.value;
+      select.innerHTML = '';
+
+      groups.forEach(g => {
+        const nextClass = Math.min(g.ultimaClase + 1, g.totalClases);
+        const opt = document.createElement('option');
+        opt.value = g.id;
+        opt.textContent = `${g.dia} — ${g.horario} | ${g.cursoLabel} (${g.sede}) · Últ: C${g.ultimaClase} → Próx: C${nextClass}`;
+        select.appendChild(opt);
+      });
+
+      if (prevVal && groups.some(g => g.id === prevVal)) {
+        select.value = prevVal;
+      }
+    }
+
+    function onSelectGroupChange() {
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      if (!g) return;
+
+      const nextClase = Math.min(g.ultimaClase + 1, g.totalClases);
+      document.getElementById('select-clase').value = String(nextClase);
+      document.getElementById('select-sede').value = g.sede;
+      document.getElementById('select-horario').value = g.horario;
+
+      if (g.alumnos && g.alumnos.length > 0) {
+        currentTotalCount = g.alumnos.length;
+        checkedStudents = new Set(g.alumnos);
+        currentPresentCount = checkedStudents.size;
+      } else {
+        currentTotalCount = Math.max(g.inscritos, 1);
+        currentPresentCount = currentTotalCount;
+        checkedStudents = new Set();
+      }
+
+      renderAttendanceUI(g);
+      updatePensumPreview();
+    }
+
+    function selectGroupFromCard(groupId) {
+      const select = document.getElementById('select-grupo');
+      select.value = groupId;
+      onSelectGroupChange();
+      document.getElementById('registro-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast("Cohorte cargada", "Lista para indexar la siguiente sesión en el formulario.", "info");
+    }
+
+    function updatePensumPreview() {
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      const claseNum = parseInt(document.getElementById('select-clase').value, 10);
+      if (!g) return;
+
+      document.getElementById('last-class-indicator').textContent = `Última impartida: Clase ${g.ultimaClase}/${g.totalClases}`;
+      document.getElementById('next-class-pill').textContent = `Indexando: Clase ${claseNum}`;
+
+      const info = PENSUM_IEP[g.curso]?.[claseNum] || {
+        title: `Clase ${claseNum} · ${g.cursoLabel}`,
+        desc: "Sesión práctica del programa IEP."
+      };
+      document.getElementById('pensum-title').textContent = info.title;
+      document.getElementById('pensum-desc').textContent = info.desc;
+    }
+
+    function renderAttendanceUI(g) {
+      const pct = currentTotalCount > 0 ? Math.round((currentPresentCount / currentTotalCount) * 100) : 0;
+      document.getElementById('count-present').textContent = currentPresentCount;
+      document.getElementById('count-total').textContent = currentTotalCount;
+
+      const badge = document.getElementById('attendance-badge');
+      badge.textContent = `${pct}% · ${currentPresentCount}/${currentTotalCount} alumnos`;
+      if (pct === 100) {
+        badge.className = "px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200";
+      } else if (pct >= 75) {
+        badge.className = "px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-200";
+      } else {
+        badge.className = "px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-rose-100 text-rose-800 border border-rose-200";
+      }
+
+      const listEl = document.getElementById('students-checklist');
+      listEl.innerHTML = '';
+
+      if (!g.alumnos || g.alumnos.length === 0) {
+        listEl.innerHTML = `<span class="text-[11px] italic text-slate-400">Nómina pendiente por cargar. Usa "+ Añadir alumno" o el contador +/-.</span>`;
+        return;
+      }
+
+      g.alumnos.forEach(name => {
+        const isChecked = checkedStudents.has(name);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => toggleStudentPresence(name);
+        btn.className = isChecked
+          ? "px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+          : "px-2.5 py-1 rounded-lg bg-white text-slate-500 border border-slate-200 line-through text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer";
+        btn.innerHTML = `<i class="fa-solid ${isChecked ? 'fa-check' : 'fa-xmark'} text-[10px]"></i><span>${name}</span>`;
+        listEl.appendChild(btn);
+      });
+    }
+
+    function toggleStudentPresence(name) {
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      if (!g) return;
+
+      if (checkedStudents.has(name)) {
+        checkedStudents.delete(name);
+      } else {
+        checkedStudents.add(name);
+      }
+      currentPresentCount = checkedStudents.size;
+      renderAttendanceUI(g);
+    }
+
+    function adjustAttendance(delta) {
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      if (!g) return;
+
+      if (delta > 0) {
+        if (currentPresentCount < currentTotalCount) {
+          currentPresentCount++;
+        } else {
+          currentTotalCount++;
+          currentPresentCount = currentTotalCount;
+          g.inscritos = currentTotalCount;
+        }
+      } else if (delta < 0 && currentPresentCount > 0) {
+        currentPresentCount--;
+      }
+      renderAttendanceUI(g);
+    }
+
+    function toggleAddStudentInput() {
+      const box = document.getElementById('new-student-box');
+      box.classList.toggle('hidden');
+      if (!box.classList.contains('hidden')) {
+        document.getElementById('new-student-name').focus();
+      }
+    }
+
+    function addStudentToCurrentGroup() {
+      const input = document.getElementById('new-student-name');
+      const name = input.value.trim();
+      if (!name) return;
+
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      if (!g) return;
+
+      g.alumnos.push(name);
+      g.inscritos = g.alumnos.length;
+      checkedStudents.add(name);
+      currentTotalCount = g.alumnos.length;
+      currentPresentCount = checkedStudents.size;
+
+      input.value = '';
+      renderAttendanceUI(g);
+      showToast("Alumno añadido", `${name} agregado a ${g.dia} ${g.cursoLabel}.`, "success");
+    }
+
+    function appendQuickTag(tagText) {
+      const textarea = document.getElementById('input-notas');
+      const current = textarea.value.trim();
+      if (!current) {
+        textarea.value = tagText;
+      } else if (!current.includes(tagText)) {
+        textarea.value = `${current} · ${tagText}`;
+      }
+    }
+
+    // ==========================================
+    // 6. INDEXAR Y ACTUALIZAR EN SHEETS
+    // ==========================================
+    async function handleIndexClass(e) {
+      e.preventDefault();
+      if (!sessionAuthToken) {
+        syncLockScreenState();
+        showToast("Sesión bloqueada", "Ingresa tu clave o PIN para indexar datos.", "info");
+        return;
+      }
+
+      const groupId = document.getElementById('select-grupo').value;
+      const g = groups.find(item => item.id === groupId);
+      if (!g) return;
+
+      const claseImpartida = parseInt(document.getElementById('select-clase').value, 10);
+      const fecha = document.getElementById('input-fecha').value;
+      const nuevaSede = document.getElementById('select-sede').value;
+      const nuevoHorario = document.getElementById('select-horario').value;
+      const notas = document.getElementById('input-notas').value.trim();
+
+      const pct = currentTotalCount > 0 ? Math.round((currentPresentCount / currentTotalCount) * 100) : 100;
+
+      g.ultimaClase = claseImpartida;
+      g.sede = nuevaSede;
+      g.horario = nuevoHorario;
+      g.inscritos = currentTotalCount;
+      g.presentesUltima = currentPresentCount;
+      g.fechaUltima = fecha;
+      g.proximaNota = claseImpartida < g.totalClases ? `Clase ${claseImpartida + 1} (de ${g.totalClases})` : "Módulo Culminado";
+
+      const fechaFormateada = fecha.split('-').reverse().join('/');
+      g.estado = claseImpartida >= g.totalClases
+        ? `¡Culminado! (${claseImpartida}/${g.totalClases} clases el ${fechaFormateada})`
+        : `Clase ${claseImpartida} impartida el ${fechaFormateada}${notas ? ' · ' + notas : ''}`;
+
+      const payload = {
+        action: "INDEXAR_CLASE",
+        authToken: sessionAuthToken,
+        spreadsheet: "Control Grupos IEP",
+        grupoId: g.id,
+        dia: g.dia,
+        sede: g.sede,
+        curso: g.cursoLabel,
+        horario: g.horario,
+        claseImpartida: claseImpartida,
+        proximaClase: claseImpartida < 8 ? claseImpartida + 1 : "Completado",
+        fecha: fecha,
+        presentes: currentPresentCount,
+        totalInscritos: currentTotalCount,
+        porcentajeAsistencia: pct,
+        notas: notas || "Sin observaciones"
+      };
+
+      if (connectionMode === 'webhook' && webhookUrl) {
+        try {
+          await fetch(webhookUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        } catch (err) {
+          console.error("Error webhook:", err);
+        }
+      }
+
+      activityLogs.unshift({
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text: `Indexada Clase ${claseImpartida}/8 · ${g.dia} ${g.cursoLabel} (${g.sede}) — Asistencia ${currentPresentCount}/${currentTotalCount} (${pct}%).`
+      });
+
+      saveState();
+      populateGroupSelect();
+      onSelectGroupChange();
+      renderKPIs();
+      renderCohorts();
+      renderActivityLog();
+      document.getElementById('input-notas').value = '';
+
+      // Omitimos authToken en el preview visual del toast por seguridad
+      const safePreviewPayload = { ...payload };
+      delete safePreviewPayload.authToken;
+
+      showToast(
+        "¡Actualizado en Control Grupos IEP!",
+        `${g.dia} ${g.cursoLabel} (${g.sede}) actualizado a Clase ${claseImpartida}/8.`,
+        "success",
+        safePreviewPayload
+      );
+    }
+
+    // ==========================================
+    // 7. KPIS Y TABLERO DE LAS 6 COHORTES
+    // ==========================================
+    function renderKPIs() {
+      const totalGrupos = groups.length;
+      const totalClasesDictadas = groups.reduce((acc, g) => acc + g.ultimaClase, 0);
+      const totalSesionesMeta = totalGrupos * 8;
+      const avgAvance = Math.round((totalClasesDictadas / totalSesionesMeta) * 100);
+      const rectaFinal = groups.filter(g => g.ultimaClase >= 5).length;
+      const pendientes = groups.filter(g => g.sede === "Por confirmar").length;
+
+      const kpis = [
+        {
+          label: "Cohortes Activas",
+          value: totalGrupos,
+          sub: "Jueves a Domingo",
+          icon: "fa-layer-group",
+          color: "text-indigo-600 bg-indigo-50 border-indigo-100"
+        },
+        {
+          label: "Avance Global",
+          value: `${avgAvance}%`,
+          sub: `${totalClasesDictadas} de ${totalSesionesMeta} sesiones`,
+          icon: "fa-chart-line",
+          color: "text-emerald-600 bg-emerald-50 border-emerald-100"
+        },
+        {
+          label: "Clases Dictadas",
+          value: totalClasesDictadas,
+          sub: "Incluye C5 hoy 10/12",
+          icon: "fa-check-double",
+          color: "text-cyan-600 bg-cyan-50 border-cyan-100"
+        },
+        {
+          label: "En Recta Final",
+          value: rectaFinal,
+          sub: "Clase 5 a 8 (cierres)",
+          icon: "fa-flag-checkered",
+          color: "text-amber-600 bg-amber-50 border-amber-100"
+        },
+        {
+          label: "Sede por Confirmar",
+          value: pendientes,
+          sub: pendientes > 0 ? "Domingo Mañana PS" : "Todo confirmado",
+          icon: "fa-location-dot",
+          color: pendientes > 0 ? "text-rose-600 bg-rose-50 border-rose-100" : "text-slate-600 bg-slate-50 border-slate-100"
+        }
+      ];
+
+      document.getElementById('kpi-grid').innerHTML = kpis.map(k => `
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-start justify-between gap-2">
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${k.label}</p>
+            <p class="text-2xl font-extrabold text-slate-900 mt-1">${k.value}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">${k.sub}</p>
+          </div>
+          <div class="w-9 h-9 rounded-xl border ${k.color} flex items-center justify-center shrink-0">
+            <i class="fa-solid ${k.icon} text-sm"></i>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function getCourseBadgeClass(curso) {
+      if (curso === 'Photoshop') return 'badge-photoshop';
+      if (curso === 'Illustrator') return 'badge-illustrator';
+      return 'badge-impresos';
+    }
+
+    function getCourseProgressColor(curso) {
+      if (curso === 'Photoshop') return 'bg-gradient-to-r from-cyan-500 to-indigo-600';
+      if (curso === 'Illustrator') return 'bg-gradient-to-r from-amber-500 to-orange-600';
+      return 'bg-gradient-to-r from-fuchsia-500 to-purple-600';
+    }
+
+    function renderCohorts() {
+      const cursoFilter = document.getElementById('filter-curso').value;
+      const sedeFilter = document.getElementById('filter-sede').value;
+
+      const filtered = groups.filter(g => {
+        const matchCurso = cursoFilter === 'Todos' || g.curso === cursoFilter;
+        const matchSede = sedeFilter === 'Todas' || g.sede === sedeFilter;
+        return matchCurso && matchSede;
+      });
+
+      document.getElementById('filtered-count-badge').textContent = filtered.length;
+      const grid = document.getElementById('cohorts-grid');
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
+            No hay cohortes activas con los filtros seleccionados.
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(g => {
+        const progressPct = Math.round((g.ultimaClase / g.totalClases) * 100);
+        const sedeWarn = g.sede === 'Por confirmar';
+
+        return `
+          <article onclick="selectGroupFromCard('${g.id}')" class="group bg-white rounded-2xl border ${g.adelantoVacaciones ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200/90'} hover:border-indigo-400 p-4 shadow-2xs hover:shadow-md transition cursor-pointer flex flex-col justify-between space-y-3.5">
+            
+            <!-- Top Row -->
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2.5 py-0.5 rounded-lg text-xs font-extrabold ${getCourseBadgeClass(g.curso)}">
+                    ${g.cursoLabel}
+                  </span>
+                  ${g.adelantoVacaciones ? `
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                      <i class="fa-solid fa-bolt"></i> Adelanto Dic.
+                    </span>
+                  ` : ''}
+                  ${sedeWarn ? `
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-50 text-rose-700 border border-rose-200">
+                      <i class="fa-solid fa-triangle-exclamation"></i> Sede por confirmar
+                    </span>
+                  ` : ''}
+                </div>
+
+                <h3 class="text-base font-extrabold text-slate-900 mt-1.5 group-hover:text-indigo-600 transition">
+                  ${g.dia} — ${g.horario}
+                </h3>
+                <p class="text-xs font-semibold text-slate-500 mt-0.5">
+                  <i class="fa-solid fa-location-dot text-[11px] ${sedeWarn ? 'text-rose-500' : 'text-slate-400'}"></i> Sede: ${g.sede}
+                </p>
+              </div>
+
+              <div class="text-right shrink-0">
+                <span class="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-extrabold">
+                  ${progressPct}%
+                </span>
+                <span class="block text-[10px] text-slate-400 mt-0.5">Avance</span>
+              </div>
+            </div>
+
+            <!-- Barra de Progreso -->
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="font-bold text-slate-700">Última: <strong>Clase ${g.ultimaClase}</strong> / ${g.totalClases}</span>
+                <span class="font-extrabold text-indigo-600">Próx: ${g.proximaNota}</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full rounded-full ${getCourseProgressColor(g.curso)} transition-all duration-500" style="width: ${progressPct}%"></div>
+              </div>
+            </div>
+
+            <!-- Pie de tarjeta -->
+            <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span class="truncate" title="${g.estado}">${g.estado}</span>
+              <span class="shrink-0 text-indigo-600 font-bold opacity-0 group-hover:opacity-100 transition">
+                Indexar <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </span>
+            </div>
+
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderActivityLog() {
+      const container = document.getElementById('activity-log');
+      container.innerHTML = activityLogs.map(item => `
+        <div class="flex items-start gap-2.5 text-xs bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+          <span class="font-mono font-bold text-indigo-600 shrink-0">${item.time}</span>
+          <span class="text-slate-700">${item.text}</span>
+        </div>
+      `).join('');
+    }
+
+    // ==========================================
+    // 8. BOTÓN PRINCIPAL "RESUMEN" EN VIVO
+    // ==========================================
+    function openSummaryModal() {
+      generateLiveSummary();
+      document.getElementById('summary-modal').classList.remove('hidden');
+    }
+
+    function closeSummaryModal() {
+      document.getElementById('summary-modal').classList.add('hidden');
+    }
+
+    function generateLiveSummary() {
+      const totalGrupos = groups.length;
+      const totalClasesDictadas = groups.reduce((acc, g) => acc + g.ultimaClase, 0);
+      const totalSesionesMeta = totalGrupos * 8;
+      const avgAvance = Math.round((totalClasesDictadas / totalSesionesMeta) * 100);
+      const rectaFinal = groups.filter(g => g.ultimaClase >= 5);
+
+      document.getElementById('summary-kpis').innerHTML = `
+        <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3.5">
+          <div class="text-[11px] font-bold uppercase text-indigo-600">Cohortes Activas</div>
+          <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${totalGrupos}</div>
+        </div>
+        <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-3.5">
+          <div class="text-[11px] font-bold uppercase text-emerald-700">Promedio Avance</div>
+          <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${avgAvance}%</div>
+        </div>
+        <div class="rounded-2xl bg-cyan-50 border border-cyan-100 p-3.5">
+          <div class="text-[11px] font-bold uppercase text-cyan-700">Clases Acumuladas</div>
+          <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${totalClasesDictadas} <span class="text-xs font-semibold text-slate-500">/ ${totalSesionesMeta}</span></div>
+        </div>
+        <div class="rounded-2xl bg-amber-50 border border-amber-100 p-3.5">
+          <div class="text-[11px] font-bold uppercase text-amber-700">En Recta Final</div>
+          <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${rectaFinal.length} <span class="text-xs font-semibold text-slate-500">grupos</span></div>
+        </div>
+      `;
+
+      const cursos = [
+        { key: 'Photoshop', label: 'Photoshop' },
+        { key: 'Illustrator', label: 'Illustrator' },
+        { key: 'Impresos', label: 'Producción y Diseño Impreso' }
+      ];
+      document.getElementById('summary-by-course').innerHTML = cursos.map(c => {
+        const subset = groups.filter(g => g.curso === c.key);
+        const clasesC = subset.reduce((a, b) => a + b.ultimaClase, 0);
+        return `
+          <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200/80 text-xs">
+            <span class="font-extrabold px-2 py-0.5 rounded-md ${getCourseBadgeClass(c.key)}">${c.label}</span>
+            <span class="font-bold text-slate-700">${subset.length} cohorte(s) · ${clasesC}/${subset.length * 8} clases</span>
+          </div>
+        `;
+      }).join('');
+
+      const sedes = ['El Trigal', 'Por confirmar'];
+      document.getElementById('summary-by-sede').innerHTML = sedes.map(s => {
+        const subset = groups.filter(g => g.sede === s);
+        const clasesS = subset.reduce((a, b) => a + b.ultimaClase, 0);
+        return `
+          <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200/80 text-xs">
+            <span class="font-bold text-slate-800"><i class="fa-solid fa-location-dot text-slate-400 mr-1"></i> ${s}</span>
+            <span class="font-bold text-slate-700">${subset.length} cohorte(s) · ${clasesS}/${subset.length * 8} clases</span>
+          </div>
+        `;
+      }).join('');
+
+      const alerts = [
+        `<strong>Cronograma Adelantado (Jueves — Mañana | Photoshop):</strong> Clase 5 impartida hoy Jueves 10/12. Próximas sesiones intensivas: <strong>Mañana Viernes 11/12 (Clase 6)</strong>, <strong>Jueves 17/12 (Clase 7)</strong> y <strong>Viernes 18/12 (Clase 8 · Culminación)</strong> antes del receso del 20 de diciembre.`
+      ];
+      rectaFinal.filter(g => !g.adelantoVacaciones).forEach(g => {
+        alerts.push(`<strong>Recta Final:</strong> ${g.dia} — ${g.horario} | <strong>${g.cursoLabel}</strong> (${g.sede}) va por <strong>Clase ${g.ultimaClase}/8</strong> (Próxima: ${g.proximaNota}).`);
+      });
+      groups.filter(g => g.sede === 'Por confirmar').forEach(g => {
+        alerts.push(`<strong>Sede Pendiente:</strong> Confirmar sede para <strong>${g.dia} — ${g.horario} | ${g.cursoLabel}</strong> (Última: Clase ${g.ultimaClase}/8 · Próxima: Clase ${g.ultimaClase + 1}).`);
+      });
+
+      document.getElementById('summary-alerts').innerHTML = alerts.map(a => `
+        <li class="flex items-start gap-2">
+          <i class="fa-solid fa-circle-dot text-amber-600 mt-1 text-[10px]"></i>
+          <span>${a}</span>
+        </li>
+      `).join('');
+
+      const lines = [
+        `📊 *RESUMEN ACADÉMICO IEP — CONTROL DE GRUPOS*`,
+        `🗓️ _Corte: Jueves 10 de diciembre de 2026_`,
+        ``,
+        `✅ *Cohortes Activas:* ${totalGrupos} grupos`,
+        `📈 *Avance Global:* ${avgAvance}% (${totalClasesDictadas}/${totalSesionesMeta} sesiones)`,
+        ``,
+        `📚 *ESTADO ACTUAL POR GRUPO:*`
+      ];
+
+      groups.forEach(g => {
+        lines.push(`• *${g.dia} — ${g.horario} | ${g.cursoLabel}* [${g.sede}] → Última: *Clase ${g.ultimaClase}/8* | Próx: *${g.proximaNota}*`);
+      });
+
+      lines.push(
+        ``,
+        `⚠️ *NOTA CRONOGRAMA ADELANTADO (JUEVES MAÑANA · PHOTOSHOP):*`,
+        `- Hoy Jueves 10/12: Clase 5 impartida ✓`,
+        `- Mañana Viernes 11/12: Clase 6`,
+        `- Jueves 17/12: Clase 7`,
+        `- Viernes 18/12: Clase 8 (Cierre antes del 20 Dic)`
+      );
+
+      document.getElementById('whatsapp-preview').textContent = lines.join('\n');
+    }
+
+    function copyWhatsappSummary() {
+      const text = document.getElementById('whatsapp-preview').textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        showToast("Resumen copiado", "Texto listo para pegar en WhatsApp o enviar a coordinación.", "success");
+      });
+    }
+
+    function downloadJsonSnapshot() {
+      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), groups }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `control-grupos-iep-2026-12-10.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ==========================================
+    // 9. MODO CONEXIÓN, CONFIG MODAL & TOASTS
+    // ==========================================
+    function setConnectionMode(mode, notify = true) {
+      connectionMode = mode;
+      localStorage.setItem('iep_conn_mode', mode);
+
+      const btnDemo = document.getElementById('btn-mode-demo');
+      const btnWebhook = document.getElementById('btn-mode-webhook');
+      const label = document.getElementById('connection-label');
+
+      if (mode === 'demo') {
+        btnDemo.className = "px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer";
+        btnWebhook.className = "px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer";
+        label.innerHTML = `Sincronización en Tiempo Real con Google Sheets · <strong class="text-slate-800">Control Grupos IEP</strong>`;
+      } else {
+        btnWebhook.className = "px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer";
+        btnDemo.className = "px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer";
+        label.innerHTML = webhookUrl
+          ? `Webhook Activo: <strong class="text-emerald-700">Google Apps Script Conectado</strong>`
+          : `Modo Webhook: <strong class="text-amber-600">Configura tu URL de Apps Script</strong>`;
+        if (!webhookUrl && notify) openConfigModal();
+      }
+    }
+
+    function openConfigModal() {
+      document.getElementById('config-modal').classList.remove('hidden');
+    }
+
+    function closeConfigModal() {
+      document.getElementById('config-modal').classList.add('hidden');
+    }
+
+    function saveWebhookUrl() {
+      const val = document.getElementById('webhook-url-input').value.trim();
+      webhookUrl = val;
+      localStorage.setItem('iep_webhook_url', val);
+      setConnectionMode('webhook', false);
+      closeConfigModal();
+      showToast("Webhook configurado", "Las actualizaciones se enviarán directo a tu Google Sheet.", "success");
+    }
+
+    function copyCodeBlock(elementId) {
+      const code = document.getElementById(elementId).textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        showToast("Código copiado", "Pégalo en Extensiones → Apps Script de tu hoja Control Grupos IEP.", "success");
+      });
+    }
+
+    function showToast(title, message, type = "success", jsonPayload = null) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = "toast-enter pointer-events-auto bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-slate-700/80 space-y-2";
+
+      const iconClass = type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-info text-indigo-400';
+
+      let payloadHtml = '';
+      if (jsonPayload) {
+        payloadHtml = `
+          <details class="text-[11px] text-slate-300 bg-slate-950/90 rounded-xl p-2 border border-slate-800">
+            <summary class="cursor-pointer font-mono font-bold text-emerald-400">Ver Payload JSON enviado a Sheets</summary>
+            <pre class="mt-1.5 font-mono text-[10px] overflow-x-auto text-slate-300">${JSON.stringify(jsonPayload, null, 2)}</pre>
+          </details>
+        `;
+      }
+
+      toast.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <i class="fa-solid ${iconClass} mt-0.5 text-base"></i>
+            <div>
+              <h4 class="text-xs font-extrabold tracking-wide">${title}</h4>
+              <p class="text-xs text-slate-300 mt-0.5">${message}</p>
+            </div>
+          </div>
+          <button onclick="this.closest('.toast-enter').remove()" class="text-slate-400 hover:text-white text-xs cursor-pointer">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        ${payloadHtml}
+      `;
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        if (toast.parentNode) toast.remove();
+      }, jsonPayload ? 7500 : 4000);
+    }
+  </script>
+</body>
+</html>
